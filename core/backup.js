@@ -13,7 +13,7 @@ import { moveKeys, duplicateKeys } from './book.js';
 /** @typedef {import('./book.js').Rekey} Rekey */
 
 /** 書き出すときに使うバックアップの版 */
-export const CURRENT_BACKUP_FORMAT = BACKUP_FORMAT_PREFIX + 'v2';
+export const CURRENT_BACKUP_FORMAT = BACKUP_FORMAT_PREFIX + 'v3';
 
 /**
  * @typedef {object} ReadOptions
@@ -33,8 +33,9 @@ export const CURRENT_BACKUP_FORMAT = BACKUP_FORMAT_PREFIX + 'v2';
 
 /** バックアップの版ごとの読み手。過去の版の読み手を消さない(INV-3) */
 const READERS = /** @type {Record<string, (data: Record<string, unknown>, opts: ReadOptions) => BackupResult>} */ ({
-  'tango-drill-backup/v1': (data, opts) => readBook('tango-drill-backup/v1', data, opts, false),
-  'tango-drill-backup/v2': (data, opts) => readBook('tango-drill-backup/v2', data, opts, true),
+  'tango-drill-backup/v1': (data, opts) => readBook('tango-drill-backup/v1', data, opts, 1),
+  'tango-drill-backup/v2': (data, opts) => readBook('tango-drill-backup/v2', data, opts, 2),
+  'tango-drill-backup/v3': (data, opts) => readBook('tango-drill-backup/v3', data, opts, 3),
 });
 
 /** 読めるバックアップの版のすべて(INV-3 のテストがこの一覧と見本を突き合わせる) */
@@ -66,6 +67,7 @@ export function toBackup(book, exportedAt) {
       hist: copyLists(book.records.hist),
       self: copyLists(book.records.self),
       last: { ...book.records.last },
+      log: copyLogs(book.records.log ?? {}),
     },
     starred: book.starred.filter((k) => keys.has(k)),
   };
@@ -128,15 +130,16 @@ export function readBackup(data, opts) {
 }
 
 /**
- * tango-drill-backup/v1 と v2。項目は Docs/22_Storage.md §2。
- * 2 つの違いは records.last(最後に回答した日時)の有無だけ。v1 の records.last は未知の項目として無視する。
+ * tango-drill-backup/v1〜v3。項目は Docs/22_Storage.md §2。
+ * 違いは records の欄だけ: v2 で last(最後に回答した日時)、v3 で log(回答ログ)を足した。
+ * 古い版に書かれた新しい欄は、未知の項目として無視する。
  * @param {string} format
  * @param {Record<string, unknown>} data
  * @param {ReadOptions} opts
- * @param {boolean} withLast records.last を読むか(v2)
+ * @param {number} ver 版の番号
  * @returns {BackupResult}
  */
-function readBook(format, data, opts, withLast) {
+function readBook(format, data, opts, ver) {
   const warnings = Object.keys(data).filter((k) => !TOP_KEYS.includes(k)).map((k) => `未知の項目 ${k} を無視しました`);
 
   let exportedAt;
@@ -164,7 +167,7 @@ function readBook(format, data, opts, withLast) {
 
   const keys = new Set(words.map(keyOf));
   const added = readAdded(data.added, warnings);
-  const records = readRecords(data.records, warnings, withLast);
+  const records = readRecords(data.records, warnings, ver);
   const starred = readStarred(data.starred, warnings);
 
   let book = moveKeys({ words, added, records, starred }, rekeys);
@@ -224,22 +227,58 @@ function readAdded(v, warnings) {
 /**
  * @param {unknown} v
  * @param {string[]} warnings
- * @param {boolean} withLast records.last を読むか(v2)
+ * @param {number} ver 版の番号(v2 から last、v3 から log を読む)
  * @returns {import('./review.js').Records}
  */
-function readRecords(v, warnings, withLast) {
+function readRecords(v, warnings, ver) {
   if (v === undefined) return emptyRecords();
   if (!isObject(v)) {
     warnings.push('records が { } ではないため無視しました');
     return emptyRecords();
   }
-  const known = withLast ? ['hist', 'self', 'last'] : ['hist', 'self'];
+  const known = ['hist', 'self', ...(ver >= 2 ? ['last'] : []), ...(ver >= 3 ? ['log'] : [])];
   for (const k of Object.keys(v)) if (!known.includes(k)) warnings.push(`未知の項目 records.${k} を無視しました`);
   return {
     hist: readLists(v.hist, 'hist', warnings),
     self: readLists(v.self, 'self', warnings),
-    last: withLast ? readTimes(v.last, warnings) : {},
+    last: ver >= 2 ? readTimes(v.last, warnings) : {},
+    log: ver >= 3 ? readLogs(v.log, warnings) : {},
   };
+}
+
+/**
+ * 鍵ごとの回答ログ(v3)。1 件でも読めない件がある語は、その語のログをまるごと捨てる
+ * (一部だけ捨てると、推定の安定度の計算がずれる。捨てた語は hist・self から作り直される)。
+ * @param {unknown} v
+ * @param {string[]} warnings
+ * @returns {Record<string, import('./review.js').LogEntry[]>}
+ */
+function readLogs(v, warnings) {
+  /** @type {Record<string, import('./review.js').LogEntry[]>} */
+  const out = {};
+  if (v === undefined) return out;
+  if (!isObject(v)) {
+    warnings.push('records.log が { } ではないため無視しました');
+    return out;
+  }
+  let bad = 0;
+  for (const [k, a] of Object.entries(v)) {
+    if (Array.isArray(a) && a.every(isLogEntry)) out[k] = a.map((e) => ({ t: e.t, self: e.self, hist: e.hist, scheme: e.scheme, P: e.P }));
+    else bad++;
+  }
+  if (bad) warnings.push(`records.log の読めない回答ログ ${bad} 語分を無視しました`);
+  return out;
+}
+
+/**
+ * @param {unknown} e
+ * @returns {e is import('./review.js').LogEntry}
+ */
+function isLogEntry(e) {
+  if (!isObject(e)) return false;
+  const timeOk = e.t === null || (typeof e.t === 'string' && ISO_TIME.test(e.t) && !Number.isNaN(Date.parse(e.t)));
+  const pOk = e.P === null || typeof e.P === 'string' || (typeof e.P === 'number' && Number.isFinite(e.P));
+  return timeOk && (e.self === 0 || e.self === 1 || e.self === null) && (e.hist === 0 || e.hist === 1) && typeof e.scheme === 'string' && pOk;
 }
 
 /**
@@ -303,6 +342,17 @@ function readStarred(v, warnings) {
   const out = v.filter((k) => typeof k === 'string');
   if (out.length !== v.length) warnings.push(`文字列ではない印 ${v.length - out.length} 件を無視しました`);
   return [...new Set(out)];
+}
+
+/**
+ * @param {Readonly<Record<string, readonly import('./review.js').LogEntry[]>>} logs
+ * @returns {Record<string, import('./review.js').LogEntry[]>}
+ */
+function copyLogs(logs) {
+  /** @type {Record<string, import('./review.js').LogEntry[]>} */
+  const out = {};
+  for (const [k, a] of Object.entries(logs)) out[k] = a.map((e) => ({ ...e }));
+  return out;
 }
 
 /**

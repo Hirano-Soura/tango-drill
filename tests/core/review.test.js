@@ -53,7 +53,7 @@ test('recordAnswer: 正誤と自己申告を同時に積み、直近 10 件だ�
   let r = emptyRecords();
   const before = r;
   for (let i = 0; i < 12; i++) r = recordAnswer(r, 'a|名', i % 3 !== 0, i % 2 === 0);
-  assert.deepEqual(before, { hist: {}, self: {}, last: {} });
+  assert.deepEqual(before, { hist: {}, self: {}, last: {}, log: {} });
   assert.equal(r.hist['a|名'].length, REVIEW.KEEP);
   assert.equal(r.self['a|名'].length, REVIEW.KEEP);
   assert.deepEqual(r.hist['a|名'], [1, 0, 1, 1, 0, 1, 1, 0, 1, 1]);

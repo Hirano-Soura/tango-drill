@@ -1,4 +1,5 @@
-// 学習タブ: 復習ミックス(または出題順を選んだ語)を、2 段階クイズかカードで解く。途中で中断し、続きから再開できる。
+// 学習タブ: スコア出題(案G・案E・案C。1 問ずつ優先度の順)・復習ミックス・出題順を選んだ語を、2 段階クイズかカードで解く。
+// 途中で中断し、続きから再開できる。スコア出題は回の区切りを持たず、1 問ごとに次の語を選ぶ(Docs/21_Quiz.md §8)。
 // 2 段階クイズは既存アプリと同じ: 第 1 段階で「わかる / わからない」を自己申告し、第 2 段階で 4 択 +
 // 「思い浮かべた訳が選択肢に無い」から選ぶ。判定と記録は core の stage1Record / stage2Judge(Docs/21_Quiz.md §6)。
 
@@ -8,6 +9,7 @@ import { keyOf, isPhrase, KIND_NAMES } from '../../core/word.js';
 import { sessionsOf } from '../../core/book.js';
 import { reviewMix, recordAnswer, baseDate, answerCount, missOften, stage1Record, stage2Judge, statOf } from '../../core/review.js';
 import { studyOrder } from '../../core/studyOrder.js';
+import { SCORE_SCHEMES, DEFAULT_SCHEME, isScoreScheme, pickNext, scoreSummary, loggedP, lastAnsweredKey } from '../../core/scoreOrder.js';
 import { buildChoices, quizModes } from '../../core/distractors.js';
 import { BUILTIN_VOCAB } from '../../core/builtinVocab.js';
 import { speechText } from '../../core/speech.js';
@@ -19,12 +21,19 @@ import * as speech from '../speech.js';
 /** @typedef {import('../../core/studyOrder.js').StudyOrder} StudyOrder */
 /** @typedef {import('../../core/distractors.js').ChoiceOk | import('../../core/distractors.js').ChoiceNg} Choice */
 /** @typedef {ReturnType<typeof stage2Judge>['verdict']} Verdict */
+/** @typedef {import('../../core/scoreOrder.js').Pick} Pick */
 
 /**
  * 解いている出題。2 段階クイズは前へ戻れない(答えた問題を解き直すと記録が二重になる)。
  * 中断しても状態はそのまま残し、再開すると中断したところ(段階・選んだ選択肢を含む)から続ける。
+ * スコア出題(score に方式の名前)では items を 1 問ずつ足す。直前に答えた語と、この回にカードで見せた語(記録に入らない)は
+ * 次の語に選ばない(core の pickNext の exclude)。
  * @typedef {object} Quiz
- * @property {{ word: Word, group: Group | null }[]} items
+ * @property {{ word: Word, group: Group | null, pick?: Pick }[]} items
+ * @property {string | null} score スコア出題の方式の名前(SCORE_SCHEMES の鍵)。それ以外は null
+ * @property {string[]} skip この回にカードで見せ、記録に入らなかった語の鍵(スコア出題で次に選ばない)
+ * @property {string | null} lastKey 直前に答えた語の鍵(スコア出題で次に選ばない)
+ * @property {boolean} recorded 今の問題の記録を積んだか
  * @property {number} idx
  * @property {1 | 2} stage
  * @property {boolean | null} self 第 1 段階の申告
@@ -38,9 +47,10 @@ import * as speech from '../speech.js';
  * @property {number} said 見出し語を自動で読み上げた問題の番号(描き直すたびに読み直さないため)
  */
 
-/** 出題する語の選択肢。mix 以外は core の出題順(Docs/21_Quiz.md §7) */
-/** @type {[('mix' | StudyOrder), string][]} */
+/** 出題する語の選択肢。スコア出題は core の SCORE_SCHEMES(Docs/21_Quiz.md §8)、mix 以外の残りは core の出題順(§7) */
+/** @type {[string, string][]} */
 const SOURCES = [
+  ...Object.entries(SCORE_SCHEMES).map(([id, sc]) => /** @type {[string, string]} */ ([id, `${sc.label}(覚え具合から 1 問ずつ${id === DEFAULT_SCHEME ? '・既定' : ''})`])),
   ['mix', '復習ミックス'],
   ['shuffle', 'すべての語(シャッフル)'],
   ['few', '回答数の少ない順'],
@@ -54,7 +64,7 @@ const SOURCES = [
 const COUNTS = ['10', '20', '30', '50', 'all'];
 
 const st = {
-  /** @type {'mix' | StudyOrder} */ source: 'mix',
+  /** @type {string | null} 未選択なら設定(studySource)から取る */ source: null,
   /** @type {string} (仮)の既定は 20 語 */ count: '20',
   /** @type {'choice' | 'card'} */ format: 'choice',
   /** @type {'all' | 'word' | 'phrase'} */ kind: 'all',
@@ -67,8 +77,19 @@ const REASON = {
   notEnoughCandidates: '誤答にできる語が足りないため',
 };
 
+/**
+ * 今の出題する語の選択。設定に残した選択が今の選択肢に無ければ既定(おすすめ = 案G)。
+ * @param {Ctx} ctx
+ * @returns {string}
+ */
+function sourceOf(ctx) {
+  const s = st.source ?? ctx.settings.studySource;
+  return SOURCES.some(([v]) => v === s) ? s : DEFAULT_SCHEME;
+}
+
 /** @param {Ctx} ctx */
 export function render(ctx) {
+  st.source = sourceOf(ctx);
   const modes = quizModes(ctx.book.words, { builtin: BUILTIN_VOCAB, useBuiltin: ctx.settings.useBuiltin });
   if (modes.tier === 'empty') {
     st.quiz = null;
@@ -88,6 +109,14 @@ function renderStart(ctx, choiceOk) {
   const sel = (/** @type {string} */ name, /** @type {string} */ label, /** @type {[string, string][]} */ opts, /** @type {string} */ cur, disabled = false) =>
     `<select name="${name}" aria-label="${label}"${disabled ? ' disabled' : ''}>${opts.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   const base = baseDate(sessionsOf(ctx.book), ctx.today);
+  const source = /** @type {string} */ (st.source);
+  const noCount = source === 'mix' || isScoreScheme(source);
+  if (isScoreScheme(source)) {
+    const sum = scoreSummary(ctx.book, SCORE_SCHEMES[source], Date.now(), st.kind);
+    const about = `語ごとの覚え具合から、出す時期の来た語を 1 問ずつ出します。${SCORE_SCHEMES[source].desc}回の区切りは無く、いつやめても、次に開いたときは答えたばかりの語ではなく、出す時期の来た語から始まります。新しく足した語は、決まった割合で古い順に混ぜます。` +
+      `<br>今日の残り <b>${sum.left}</b> 語(期限の来た語 ${sum.due} 語・まだ出していない語 ${sum.unseen} 語)。(語数は選べません)`;
+    return startPanel(ctx, sel, choiceOk, noCount, about);
+  }
   const about = {
     mix: `復習ミックスは、${base === ctx.today || !base ? '今日' : `直近(${esc(base)})`}追加した語・1 回前・3 回前・よく間違える語・回答の少ない語の順に出します。`,
     shuffle: 'すべての語から、選んだ語数だけを順不同で出します。',
@@ -96,16 +125,27 @@ function renderStart(ctx, choiceOk) {
     newest: '最近追加した語から出します。',
     oldest: '前に追加した語から出します。',
     lowAcc: '正答率の低い語から出します。まだ解いていない語は最後です。',
-  }[st.source];
+  }[/** @type {'mix' | StudyOrder} */ (source)];
+  return startPanel(ctx, sel, choiceOk, noCount, `${about}${source === 'mix' ? '(語数は選べません)' : ''}`);
+}
+
+/**
+ * @param {Ctx} ctx
+ * @param {(name: string, label: string, opts: [string, string][], cur: string, disabled?: boolean) => string} sel
+ * @param {boolean} choiceOk
+ * @param {boolean} noCount 語数を選ばせない(復習ミックスとスコア出題)
+ * @param {string} about 説明文(HTML)
+ */
+function startPanel(ctx, sel, choiceOk, noCount, about) {
   return `<section class="panel">
     <h2>学習</h2>
     <div class="toolrow">
-      ${sel('source', '出題する語', SOURCES, st.source)}
-      ${sel('count', '語数', COUNTS.map((c) => [c, c === 'all' ? 'すべて' : `${c} 語`]), st.count, st.source === 'mix')}
+      ${sel('source', '出題する語', SOURCES, /** @type {string} */ (st.source))}
+      ${sel('count', '語数', COUNTS.map((c) => [c, c === 'all' ? 'すべて' : `${c} 語`]), st.count, noCount)}
       ${sel('format', '形式', [['choice', '2 段階クイズ'], ['card', 'カード']], st.format)}
       ${sel('kind', '種別', [['all', `${KIND_NAMES.word}と${KIND_NAMES.phrase}`], ['word', `${KIND_NAMES.word}だけ`], ['phrase', `${KIND_NAMES.phrase}だけ`]], st.kind)}
     </div>
-    <p class="meta">${about}${st.source === 'mix' ? '(語数は選べません)' : ''}</p>
+    <p class="meta">${about}</p>
     ${choiceOk ? '' : '<p class="stagebanner">語が 4 語未満で内蔵語彙を使わない設定なので、クイズはカードで出します(設定タブで変えられます)。</p>'}
     <div class="rowbtns"><button class="primary" data-action="start">始める</button></div>
   </section>`;
@@ -115,18 +155,38 @@ function renderStart(ctx, choiceOk) {
 function start(ctx) {
   /** @type {{ word: Word, group: Group | null }[]} */
   let items;
-  if (st.source === 'mix') {
+  const source = /** @type {string} */ (st.source);
+  if (isScoreScheme(source)) {
+    items = []; // 1 問ずつ renderQuiz で選ぶ
+  } else if (source === 'mix') {
     items = reviewMix(sessionsOf(ctx.book), ctx.book.records, { today: ctx.today, kind: st.kind });
   } else {
     const count = st.count === 'all' ? undefined : Number(st.count);
-    items = studyOrder(ctx.book, { order: st.source, kind: st.kind, count }).map((word) => ({ word, group: null }));
+    items = studyOrder(ctx.book, { order: /** @type {StudyOrder} */ (source), kind: st.kind, count }).map((word) => ({ word, group: null }));
   }
-  st.quiz = { items, idx: 0, ...fresh(), ok: 0, answered: 0, paused: false, said: -1 };
+  st.quiz = {
+    items, idx: 0, ...fresh(), ok: 0, answered: 0, paused: false, said: -1,
+    // 始め直したとき(開き直したときを含む)も、最後に答えた語を先頭に出さない
+    score: isScoreScheme(source) ? source : null, skip: [], lastKey: lastAnsweredKey(ctx.book) ?? null,
+  };
+}
+
+/**
+ * スコア出題で、今の問題がまだ無ければ次の語を選んで足す。出せる語が無い・カードで一巡したときは足さない。
+ * @param {Ctx} ctx
+ * @param {Quiz} qz
+ */
+function nextScoreItem(ctx, qz) {
+  if (!qz.score || qz.idx < qz.items.length) return;
+  const exclude = new Set(qz.lastKey ? [...qz.skip, qz.lastKey] : qz.skip);
+  const p = pickNext(ctx.book, { scheme: SCORE_SCHEMES[qz.score], now: Date.now(), kind: st.kind, exclude, lastKey: qz.lastKey ?? undefined });
+  // カードで見せた語しか残っていなければ一巡とする(カードは記録が変わらないので、続けると同じ語を出し続ける)
+  if (p && !qz.skip.includes(p.item.key)) qz.items.push({ word: p.item.word, group: null, pick: p });
 }
 
 /** 次の問題へ進むときに消す状態 */
 function fresh() {
-  return { stage: /** @type {1 | 2} */ (1), self: null, choice: null, picked: null, verdict: null, reveal: false };
+  return { stage: /** @type {1 | 2} */ (1), self: null, choice: null, picked: null, verdict: null, reveal: false, recorded: false };
 }
 
 /**
@@ -137,7 +197,7 @@ function renderPaused(qz) {
   const at = Math.min(qz.idx + 1, qz.items.length);
   const sofar = st.format === 'choice' ? ` ｜ ここまでの正答 ${qz.ok} / ${qz.answered}` : '';
   return `<section class="panel"><h2>学習(中断中)</h2>
-    <p>${at} / ${qz.items.length} 問目で中断しています${sofar}</p>
+    <p>${qz.score ? `${at} 問目` : `${at} / ${qz.items.length} 問目`}で中断しています${sofar}</p>
     <p class="meta">続きから再開すると、中断した問題から続けます。やめると、ここまでの記録は残したまま条件を選び直せます。</p>
     <div class="rowbtns"><button class="primary" data-action="resume">続きから再開</button><button data-action="quit">やめて条件を変える</button></div>
   </section>`;
@@ -149,8 +209,15 @@ function renderQuiz(ctx) {
   // 途中で単語帳から消した語(見出し語か品詞を変えて鍵が変わった語を含む)は飛ばす(INV-5: 単語帳に無い語は出さない)
   const keys = new Set(ctx.book.words.map(keyOf));
   while (qz.idx < qz.items.length && !keys.has(keyOf(qz.items[qz.idx].word))) qz.idx++;
+  nextScoreItem(ctx, qz);
   if (!qz.items.length) {
     return `<div class="q"><p>この条件で出せる語がありません。</p><div class="rowbtns"><button data-action="quit">戻る</button></div></div>`;
+  }
+  if (qz.idx >= qz.items.length && qz.score) {
+    const summary = st.format === 'choice' ? `ここまでの正答 ${qz.ok} / ${qz.answered}` : `${qz.items.length} 枚を見終わりました`;
+    return `<div class="q"><div class="stem">${summary}</div>
+      <p class="stagenote">カードで見せた語は記録が変わらないので、この回では出し直しません。続けるなら、もう一度始めてください。</p>
+      <div class="rowbtns"><button class="primary" data-action="again">もう一度</button><button data-action="quit">条件を変える</button></div></div>`;
   }
   if (qz.idx >= qz.items.length) {
     const summary = st.format === 'choice'
@@ -162,15 +229,15 @@ function renderQuiz(ctx) {
       ${st.format === 'choice' ? '<p class="stagenote">「わかる」と答えて選択肢も正解したものだけを正答として数えています。</p>' : ''}${skipped}
       <div class="rowbtns"><button class="primary" data-action="again">もう一度</button><button data-action="quit">条件を変える</button></div></div>`;
   }
-  const { word: w, group } = qz.items[qz.idx];
+  const { word: w, group, pick } = qz.items[qz.idx];
   // 今の単語帳の語で表示する(途中で意味などを編集した語は新しい内容で出す。選択肢は出したときのまま)
   const cur = /** @type {Word} */ (ctx.book.words.find((x) => keyOf(x) === keyOf(w)));
   if (st.format === 'choice' && !qz.choice) {
     qz.choice = buildChoices(cur, ctx.book.words, { builtin: BUILTIN_VOCAB, useBuiltin: ctx.settings.useBuiltin });
   }
-  const note = group ? groupLabel(group, ctx, cur) : orderNote(ctx, cur);
-  const head = `<p class="meta">${qz.idx + 1} / ${qz.items.length}${st.format === 'choice' ? ` ｜ 正答 ${qz.ok} ｜ 第 ${qz.stage} 段階` : ''}` +
-    (note ? ` ｜ ${note}` : '') + '</p>';
+  const note = pick ? scoreNote(pick) : group ? groupLabel(group, ctx, cur) : orderNote(ctx, cur);
+  const head = `<p class="meta">${qz.score ? `${qz.idx + 1} 問目` : `${qz.idx + 1} / ${qz.items.length}`}${st.format === 'choice' ? ` ｜ 正答 ${qz.ok} ｜ 第 ${qz.stage} 段階` : ''}` +
+    (note ? ` ｜ ${note}` : '') + '</p>' + (qz.score ? leftBanner(ctx, qz.score) : '');
   const stem = `<div class="stemrow"><div class="stem${isPhrase(cur) ? ' ph' : ''}" lang="en">${esc(cur.en)}</div>${sayButton(ctx, 'en', '発音')}</div>`;
   autoSay(ctx, qz, cur);
   const pause = '<button data-action="pause">中断</button>';
@@ -260,6 +327,40 @@ function groupLabel(g, ctx, cur) {
 }
 
 /**
+ * スコア出題の見出し: どこから出したか(新しい語・今週の語・優先度)と、出したときの覚え具合。
+ * @param {Pick} p
+ */
+function scoreNote(p) {
+  const s = p.item;
+  if (!s.seen) return `<b>${p.via === 'week' ? '今週の語' : '新しい語'}</b>(まだ回答なし)`;
+  const label = p.via === 'week' ? '<b>今週の語</b>' : '<b>復習</b>';
+  return `${label}(覚え具合 ${Math.round(/** @type {number} */ (s.R) * 100)}% ・ 前回から ${elapsed(/** @type {number} */ (s.dt))})`;
+}
+
+/**
+ * 経過時間(時間)を読みやすく。
+ * @param {number} h
+ */
+function elapsed(h) {
+  if (!Number.isFinite(h)) return '不明';
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))} 分`;
+  if (h < 48) return `${Math.round(h)} 時間`;
+  return `${Math.round(h / 24)} 日`;
+}
+
+/**
+ * 今日の残り(Docs/21_Quiz.md §8)。0 になったら区切りとして知らせる。
+ * @param {Ctx} ctx
+ * @param {string} scheme
+ */
+function leftBanner(ctx, scheme) {
+  const sum = scoreSummary(ctx.book, SCORE_SCHEMES[scheme], Date.now(), st.kind);
+  return sum.left
+    ? `<p class="meta">今日の残り ${sum.left} 語</p>`
+    : '<p class="todaydone" role="status">今日の残りは 0 語です。ここで区切ってかまいません(続けると、次に優先する語や新しい語を出します)。</p>';
+}
+
+/**
  * 出題順を選んだときに、その順の元になった値を添える(なぜこの語が今出たかを判るように)。
  * @param {Ctx} ctx
  * @param {Word} cur
@@ -296,9 +397,14 @@ function localDate(iso) {
  * @param {{ ok: boolean, self: boolean }} r
  */
 function record(ctx, w, r) {
-  /** @type {Quiz} */ (st.quiz).answered++;
+  const qz = /** @type {Quiz} */ (st.quiz);
+  qz.answered++;
+  qz.recorded = true;
   const at = new Date().toISOString();
-  return ctx.commit({ ...ctx.book, records: recordAnswer(ctx.book.records, keyOf(w), r.ok, r.self, at) });
+  const pick = qz.items[qz.idx]?.pick;
+  // 回答ログに出題方式と優先度を残す(スコア出題以外は方式の名前だけ。Docs/21_Quiz.md §6)
+  const meta = { scheme: qz.score ?? /** @type {string} */ (st.source), P: pick ? loggedP(pick) : null };
+  return ctx.commit({ ...ctx.book, records: recordAnswer(ctx.book.records, keyOf(w), r.ok, r.self, at, meta) });
 }
 
 /** @param {Ctx} ctx */
@@ -310,9 +416,9 @@ function bind(ctx) {
     if (t.name === 'format') st.format = /** @type {any} */ (t.value);
     if (t.name === 'kind') st.kind = /** @type {any} */ (t.value);
     if (t.name === 'source') {
-      st.source = /** @type {any} */ (t.value);
-      // 説明文と、語数の欄を使えるかが変わる
-      ctx.rerender();
+      st.source = t.value;
+      // 説明文と、語数の欄を使えるかが変わる。選んだものは端末の設定に残し、次に開いたときも使う
+      ctx.setSettings({ ...ctx.settings, studySource: t.value });
     }
   };
   ctx.root.onclick = async (e) => {
@@ -353,6 +459,10 @@ function bind(ctx) {
       return ctx.rerender();
     }
     if (act === 'next') {
+      if (qz.score && cur) {
+        if (qz.recorded) qz.lastKey = keyOf(cur);
+        else qz.skip.push(keyOf(cur));
+      }
       qz.idx++;
       Object.assign(qz, fresh());
       return ctx.rerender();

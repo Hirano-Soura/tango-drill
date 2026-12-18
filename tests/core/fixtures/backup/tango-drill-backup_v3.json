@@ -1,0 +1,54 @@
+{
+  "format": "tango-drill-backup/v3",
+  "exportedAt": "2026-12-17T12:00:00.000Z",
+  "words": [
+    {
+      "en": "allocate",
+      "pos": "動",
+      "trans": "vt",
+      "ja": "割り当てる",
+      "ex": "The manager allocated the budget to each team.",
+      "exJa": "部長は各チームに予算を割り当てた。",
+      "tags": ["第3週"]
+    },
+    {
+      "en": "tentative",
+      "pos": "形",
+      "ja": "仮の"
+    },
+    {
+      "en": "itinerary"
+    }
+  ],
+  "added": {
+    "allocate|動": "2026-09-17",
+    "tentative|形": "2026-12-16",
+    "itinerary|": "2026-12-16"
+  },
+  "records": {
+    "hist": {
+      "allocate|動": [1, 0, 1, 1],
+      "tentative|形": [0]
+    },
+    "self": {
+      "allocate|動": [1, 1, 1, 1],
+      "tentative|形": [0]
+    },
+    "last": {
+      "allocate|動": "2026-12-17T08:15:00.000Z",
+      "tentative|形": "2026-12-16T10:00:00.000Z"
+    },
+    "log": {
+      "allocate|動": [
+        { "t": null, "self": 1, "hist": 1, "scheme": "legacy", "P": null },
+        { "t": null, "self": 1, "hist": 0, "scheme": "legacy", "P": null },
+        { "t": "2026-09-30T12:00:00.000Z", "self": 1, "hist": 1, "scheme": "legacy", "P": null },
+        { "t": "2026-12-17T08:15:00.000Z", "self": 1, "hist": 1, "scheme": "G-v2", "P": 2.4813 }
+      ],
+      "tentative|形": [
+        { "t": "2026-12-16T10:00:00.000Z", "self": 0, "hist": 0, "scheme": "G-v2", "P": "new" }
+      ]
+    }
+  },
+  "starred": ["tentative|形"]
+}

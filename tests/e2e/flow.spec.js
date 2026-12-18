@@ -79,11 +79,17 @@ test('「わからない」のあとに選んだものは記録に入らない(1
   // 2 段階クイズには前へ戻るボタンを出さない(解き直して二重に記録しない)
   await expect(page.getByRole('button', { name: '← 前へ' })).toHaveCount(0);
   const book = await storedBook(page);
-  expect(book.records).toEqual({ hist: { 'itinerary|': [0] }, self: { 'itinerary|': [0] }, last: { 'itinerary|': expect.any(String) } });
+  expect(book.records).toEqual({
+    hist: { 'itinerary|': [0] }, self: { 'itinerary|': [0] }, last: { 'itinerary|': expect.any(String) },
+    // 回答ログ: 既定の出題(案G)で、まだ出していない語を新語の枠か今週枠から出した
+    log: { 'itinerary|': [{ t: book.records.last?.['itinerary|'], self: 0, hist: 0, scheme: 'G-v2', P: expect.stringMatching(/^(new|week)$/) }] },
+  });
   // 最後に回答した日時は、記録した時刻(今)
   expect(Math.abs(Date.parse(book.records.last?.['itinerary|'] ?? '') - Date.now())).toBeLessThan(60_000);
+  // 既定の案G は回の区切りを持たないので、1 語しか無ければ同じ語をまた出す(直前に答えた語は、それしか無いときだけ出す。Docs/21_Quiz.md §8)
   await page.getByRole('button', { name: '次の問題 →' }).click();
-  await expect(page.locator('.stem')).toHaveText('結果: 0 / 1');
+  await expect(page.locator('main p.meta').first()).toContainText('2 問目');
+  await expect(page.locator('.stem')).toHaveText('itinerary');
 });
 
 test('4 択を作れない問題はカードで出し、記録せず、前へ戻るボタンも出さない', async ({ page }) => {
@@ -96,6 +102,8 @@ test('4 択を作れない問題はカードで出し、記録せず、前へ戻
     await expect(page.locator('#add-msg')).toContainText(`「${en}」を追加しました`);
   }
   await tab(page, '学習').click();
+  // スコア出題は意味の無い語を出さない(Docs/21_Quiz.md §8)ので、カードの出る復習ミックスで確かめる
+  await page.getByLabel('出題する語').selectOption({ label: '復習ミックス' });
   await page.getByRole('button', { name: '始める' }).click();
   let sawCard = false;
   for (let i = 0; i < 2; i++) {

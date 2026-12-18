@@ -37,11 +37,33 @@ export const GROUP_ORDER = Object.freeze(['today', 'd1', 'd3', 'miss', 'few']);
  * hist は 1 = 正解 / 0 = 誤答、self は第 1 段階の自己申告で 1 = わかる / 0 = わからない。
  * self は hist と同時に積むが、自己申告を導入する前の記録には対応する self が無い(hist の方が長くなりうる)。
  * last は最後に回答した日時(ISO 8601)。この欄を入れる前(バックアップ v1 まで)の記録には無い。
+ * log は回答ログ(スコア出題が使う。Docs/21_Quiz.md §6)。語の鍵ごとに古い順で、件数を切らずに持つ。
+ * この欄を入れる前(バックアップ v2 まで)の記録には無い。
  * @typedef {object} Records
  * @property {Readonly<Record<string, readonly number[]>>} hist
  * @property {Readonly<Record<string, readonly number[]>>} self
  * @property {Readonly<Record<string, string>>} [last]
+ * @property {Readonly<Record<string, readonly LogEntry[]>>} [log]
  */
+
+/**
+ * 回答ログの 1 件(1 回の回答)。
+ * - t: 回答した日時(ISO 8601 の UTC 表記)。ログを入れる前の回答を写したもの(scheme が legacy)は、
+ *   最後の 1 件(last の日時)を除いて null
+ * - self: 第 1 段階の自己申告(1 = わかる / 0 = わからない)。自己申告を導入する前の回答は null
+ * - hist: 正誤(1 = 正解 / 0 = 誤答)
+ * - scheme: 出題方式と設定の版の名前(G-v2 など。スコア出題以外は mix などの方式の名前、ログを入れる前の回答は legacy)
+ * - P: そのときの優先度。新語の枠・今週枠から出した問題は枠の名前(new / week)。スコア出題以外は null
+ * @typedef {object} LogEntry
+ * @property {string | null} t
+ * @property {0 | 1 | null} self
+ * @property {0 | 1} hist
+ * @property {string} scheme
+ * @property {number | string | null} P
+ */
+
+/** ログを入れる前の回答を写したログの scheme */
+export const LEGACY_SCHEME = 'legacy';
 
 /**
  * @typedef {object} Question
@@ -58,7 +80,28 @@ export const GROUP_ORDER = Object.freeze(['today', 'd1', 'd3', 'miss', 'few']);
 
 /** @returns {Records} */
 export function emptyRecords() {
-  return { hist: {}, self: {}, last: {} };
+  return { hist: {}, self: {}, last: {}, log: {} };
+}
+
+/**
+ * 語の回答ログ(古い順)。ログがまだ無い語は、hist・self から作った回答を返す(scheme は legacy、時刻は
+ * 最後の 1 件だけ last の日時。Docs/21_Quiz.md §8)。回答が無ければ空。
+ * @param {Records} records
+ * @param {string} key
+ * @returns {readonly LogEntry[]}
+ */
+export function answerLog(records, key) {
+  const log = records.log?.[key];
+  if (log && log.length) return log;
+  const pairs = answerPairs(records, key);
+  const last = records.last?.[key] ?? null;
+  return pairs.map((p, i) => ({
+    t: i === pairs.length - 1 ? last : null,
+    self: p.self === null ? null : p.self ? 1 : 0,
+    hist: p.ok ? 1 : 0,
+    scheme: LEGACY_SCHEME,
+    P: null,
+  }));
 }
 
 /**
@@ -68,18 +111,25 @@ export function emptyRecords() {
  * @param {string} key 語の鍵(keyOf)
  * @param {boolean} ok 正解したか
  * @param {boolean} self 第 1 段階で「わかる」と申告したか
- * @param {string} [at] 回答した日時(ISO 8601)。渡せば最後に回答した日時(last)を更新する。
+ * @param {string} [at] 回答した日時(ISO 8601)。渡せば最後に回答した日時(last)を更新し、回答ログに 1 件足す。
  *   既存アプリとの比較テストは渡さない(既存アプリは日時を持たない)
+ * @param {{ scheme: string, P: number | string | null }} [meta] 回答ログに残す出題方式と優先度
  * @returns {Records}
  */
-export function recordAnswer(records, key, ok, self, at) {
+export function recordAnswer(records, key, ok, self, at, meta = { scheme: '', P: null }) {
   const push = (/** @type {readonly number[] | undefined} */ a, /** @type {number} */ v) => [...(a || []), v].slice(-REVIEW.KEEP);
   const last = { ...records.last };
-  if (at !== undefined) last[key] = at;
+  const log = { ...records.log };
+  if (at !== undefined) {
+    // ログの無い語は、ログを入れる前の回答を先頭に写してから足す(hist は直近 KEEP 件で切れるので、あとでは分けられない)
+    log[key] = [...answerLog(records, key), { t: at, self: self ? 1 : 0, hist: ok ? 1 : 0, scheme: meta.scheme, P: meta.P }];
+    last[key] = at;
+  }
   return {
     hist: { ...records.hist, [key]: push(records.hist[key], ok ? 1 : 0) },
     self: { ...records.self, [key]: push(records.self[key], self ? 1 : 0) },
     last,
+    log,
   };
 }
 

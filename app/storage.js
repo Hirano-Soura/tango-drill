@@ -5,6 +5,7 @@
 
 import { toBackup, readBackup } from '../core/backup.js';
 import { emptyBook } from '../core/book.js';
+import { DEFAULT_SCHEME } from '../core/scoreOrder.js';
 
 /** @typedef {import('../core/book.js').Book} Book */
 
@@ -26,12 +27,14 @@ const SETTINGS = 'settings';
  * @property {string} speechVoice 読み上げに使う音声の voiceURI。空なら自動で選ぶ(Docs/24_Speech.md)
  * @property {number} speechRate 読み上げの速さ(core/speech.js の RATES)
  * @property {string[]} noticesSeen 読んだお知らせの id(core/notices.js。Docs/25_Notices.md)
+ * @property {string} studySource 学習タブで最後に選んだ出題する語(スコア出題の方式の名前・mix・出題順。Docs/21_Quiz.md §8)
  */
 
 /** @type {Readonly<Settings>} */
 export const DEFAULT_SETTINGS = Object.freeze({
   useBuiltin: true, speechAuto: false, speechVoice: '', speechRate: 0.9,
   noticesSeen: /** @type {string[]} */ (/** @type {unknown} */ (Object.freeze([]))),
+  studySource: DEFAULT_SCHEME,
 });
 
 /**

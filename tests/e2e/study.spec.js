@@ -139,3 +139,42 @@ test('カード形式でも中断・再開でき、中断したカードから�
   await page.getByRole('button', { name: '続きから再開' }).click();
   await expect(page.locator('.stem')).toHaveText('tentative');
 });
+
+test('スコア出題(既定の案G): 1 問ずつ出し、回答ログに方式と優先度が残り、開き直して始めても最後に答えた語を先頭に出さない', async ({ page }) => {
+  await page.goto('/');
+  await seedBook(page, BOOK());
+  await page.reload();
+  await tab(page, '学習').click();
+  // 既定は案G。語数は選べず、今日の残りを出す
+  await expect(page.getByLabel('出題する語')).toHaveValue('G-v2');
+  await expect(page.getByLabel('語数')).toBeDisabled();
+  await expect(page.locator('main')).toContainText('今日の残り');
+  await page.getByRole('button', { name: '始める' }).click();
+  /** @type {string[]} */
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    await expect(page.locator('main p.meta').first()).toContainText(`${i + 1} 問目`);
+    const en = (await page.locator('.stem').textContent())?.trim() ?? '';
+    if (seen.length) expect(en, '直前に答えた語をすぐに出した').not.toBe(seen[seen.length - 1]);
+    seen.push(en);
+    await page.getByRole('button', { name: 'わからない', exact: true }).click();
+    await page.locator('[data-action="pick"]').first().click();
+    await page.getByRole('button', { name: '次の問題 →' }).click();
+  }
+  const book = await storedBook(page);
+  const logs = Object.values(book.records.log ?? {}).flat().filter((e) => e.scheme === 'G-v2');
+  expect(logs).toHaveLength(3);
+  for (const e of logs) expect(typeof e.P === 'number' || e.P === 'new' || e.P === 'week').toBe(true);
+  // 開き直して始める: 最後に答えた語(3 問目)は先頭に来ない
+  await page.reload();
+  await tab(page, '学習').click();
+  await page.getByRole('button', { name: '始める' }).click();
+  await expect(page.locator('.stem')).not.toHaveText(seen[2]);
+  // 選んだ方式は端末の設定に残る
+  await page.getByRole('button', { name: '中断' }).click();
+  await page.getByRole('button', { name: 'やめて条件を変える' }).click();
+  await page.getByLabel('出題する語').selectOption('E-v1');
+  await page.reload();
+  await tab(page, '学習').click();
+  await expect(page.getByLabel('出題する語')).toHaveValue('E-v1');
+});

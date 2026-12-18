@@ -21,6 +21,7 @@ const OPTS = { today: TODAY };
 const EVER_READABLE = {
   'tango-drill-backup/v1': 'tango-drill-backup_v1.json',
   'tango-drill-backup/v2': 'tango-drill-backup_v2.json',
+  'tango-drill-backup/v3': 'tango-drill-backup_v3.json',
 };
 
 /** @param {string} name */
@@ -45,6 +46,13 @@ const sample = () => ({
     hist: { 'allocate|動': [1, 0, 1], 'secure|形': [0], 'gone|名': [1, 1] },
     self: { 'allocate|動': [1, 1, 1], 'secure|形': [1] },
     last: { 'allocate|動': '2026-09-23T09:00:00.000Z', 'gone|名': '2026-09-01T00:00:00.000Z' },
+    log: {
+      'allocate|動': [
+        { t: null, self: 1, hist: 1, scheme: 'legacy', P: null },
+        { t: '2026-09-22T09:00:00.000Z', self: 1, hist: 0, scheme: 'mix', P: null },
+        { t: '2026-09-23T09:00:00.000Z', self: 1, hist: 1, scheme: 'G-v2', P: 2.4813 },
+      ],
+    },
   },
   starred: ['secure|形'],
 });
@@ -73,7 +81,7 @@ for (const [format, file] of Object.entries(EVER_READABLE)) {
 }
 
 test('INV-3 陽性対照: 見本の版を新しい版に書き換えると、読めないと報告される', () => {
-  const r = parseBackup(read('tango-drill-backup_v2.json').replace('"tango-drill-backup/v2"', '"tango-drill-backup/v3"'), OPTS);
+  const r = parseBackup(read('tango-drill-backup_v2.json').replace('"tango-drill-backup/v2"', '"tango-drill-backup/v4"'), OPTS);
   assert.match(r.fatal ?? '', /新しいため読めません/);
   assert.equal(r.book, undefined);
 });
@@ -99,6 +107,37 @@ test('v2 の読めない最後の回答日時は鍵ごとに捨てて警告す�
   const r = readBackup(data, OPTS);
   assert.deepEqual(Object.keys(r.book?.records.last ?? {}).sort(), ['allocate|動', 'secure|動']);
   assert.deepEqual(r.warnings, ['日時として読めない最後の回答日時 3 件を無視しました']);
+});
+
+test('v3 は回答ログ(records.log)を読む。v2 には無いので空になり、v2 に書かれていても未知の項目として無視する', () => {
+  const log = book(read('tango-drill-backup_v3.json')).records.log ?? {};
+  assert.deepEqual(Object.keys(log).sort(), ['allocate|動', 'tentative|形']);
+  assert.equal(log['allocate|動'].length, 4);
+  assert.deepEqual(log['tentative|形'][0], { t: '2026-12-16T10:00:00.000Z', self: 0, hist: 0, scheme: 'G-v2', P: 'new' });
+  assert.deepEqual(book(read('tango-drill-backup_v2.json')).records.log, {});
+  const v2 = JSON.parse(read('tango-drill-backup_v2.json'));
+  v2.records.log = { 'allocate|動': [{ t: null, self: 1, hist: 1, scheme: 'legacy', P: null }] };
+  const r = readBackup(v2, OPTS);
+  assert.deepEqual(r.book?.records.log, {});
+  assert.deepEqual(r.warnings, ['未知の項目 records.log を無視しました']);
+});
+
+test('v3 の回答ログは、1 件でも読めない件がある語だけ、その語のログをまるごと捨てて警告する', () => {
+  for (const broken of [
+    { t: '2026-12-17 08:15', self: 1, hist: 1, scheme: 'G-v2', P: 1 },
+    { t: null, self: 2, hist: 1, scheme: 'G-v2', P: 1 },
+    { t: null, self: 1, hist: null, scheme: 'G-v2', P: 1 },
+    { t: null, self: 1, hist: 1, P: 1 },
+    { t: null, self: 1, hist: 1, scheme: 'G-v2', P: Infinity },
+  ]) {
+    const data = JSON.parse(read('tango-drill-backup_v3.json'));
+    data.records.log['allocate|動'].push(broken);
+    const r = readBackup(data, OPTS);
+    assert.deepEqual(Object.keys(r.book?.records.log ?? {}), ['tentative|形'], JSON.stringify(broken));
+    assert.deepEqual(r.warnings, ['records.log の読めない回答ログ 1 語分を無視しました']);
+  }
+  // 陽性対照: 壊さなければ警告は出ず、2 語とも残る
+  assert.deepEqual(Object.keys(book(read('tango-drill-backup_v3.json')).records.log ?? {}).sort(), ['allocate|動', 'tentative|形']);
 });
 
 // --- 往復 ------------------------------------------------------------------------------
@@ -256,7 +295,7 @@ test('読み手の正規化で鍵が変わる語は、追加日・記録・印�
   assert.deepEqual(r.book, {
     words: [{ en: 'budget', pos: '名' }],
     added: { 'budget|名': '2026-09-01' },
-    records: { hist: { 'budget|名': [0, 1] }, self: { 'budget|名': [0, 1] }, last: {} },
+    records: { hist: { 'budget|名': [0, 1] }, self: { 'budget|名': [0, 1] }, last: {}, log: {} },
     starred: ['budget|名'],
   });
 });
