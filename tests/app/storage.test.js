@@ -15,7 +15,7 @@ const NOW = '2026-09-25T09:00:00.000Z';
 const sample = () => ({
   words: [{ en: 'allocate', pos: '動', ja: '割り当てる' }, { en: 'itinerary', pos: '名', ja: '旅程' }],
   added: { 'allocate|動': '2026-09-17', 'itinerary|名': '2026-09-24' },
-  records: { hist: { 'allocate|動': [1, 0, 1], 'gone|名': [0] }, self: { 'allocate|動': [1, 1, 0] }, last: { 'allocate|動': '2026-09-24T10:00:00.000Z' } },
+  records: { hist: { 'allocate|動': [1, 0, 1], 'gone|名': [0] }, self: { 'allocate|動': [1, 1, 0] }, last: { 'allocate|動': '2026-09-24T10:00:00.000Z' }, log: {} },
   starred: ['itinerary|名'],
 });
 
@@ -23,7 +23,7 @@ const sample = () => ({
 const other = () => ({
   words: [{ en: 'tentative', pos: '形', ja: '仮の' }],
   added: { 'tentative|形': '2026-09-01' },
-  records: { hist: { 'tentative|形': [1] }, self: { 'tentative|形': [1] }, last: {} },
+  records: { hist: { 'tentative|形': [1] }, self: { 'tentative|形': [1] }, last: {}, log: {} },
   starred: [],
 });
 
@@ -151,7 +151,7 @@ test('INV-3: 前の版(v1)の形で保存してある単語帳を読め、次に
   const raw = /** @type {any} */ (await rawGet(factory, 'book'));
   assert.equal(raw.format, CURRENT_BACKUP_FORMAT);
   assert.notEqual(raw.format, 'tango-drill-backup/v1');
-  assert.deepEqual(raw.records, { hist: { 'tentative|形': [1] }, self: { 'tentative|形': [1] }, last: {} });
+  assert.deepEqual(raw.records, { hist: { 'tentative|形': [1] }, self: { 'tentative|形': [1] }, last: {}, log: {} });
 });
 
 test('保存してある中身が読めなければ、空の単語帳として扱わずに知らせ、中身を上書きしない', async () => {
@@ -171,7 +171,7 @@ test('設定: 何も保存していなければ既定値。保存した値を開
   const factory = new IDBFactory();
   const s = await open(factory);
   assert.deepEqual(await s.loadSettings(), DEFAULT_SETTINGS);
-  const mine = { useBuiltin: false, speechAuto: true, speechVoice: 'voice-a', speechRate: 0.7, noticesSeen: ['2026-10-07-trans'] };
+  const mine = { useBuiltin: false, speechAuto: true, speechVoice: 'voice-a', speechRate: 0.7, noticesSeen: ['2026-10-07-trans'], studySource: 'mix' };
   await s.saveSettings(mine);
   await s.save(sample());
   await s.restore(other());

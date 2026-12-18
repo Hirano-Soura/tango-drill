@@ -39,7 +39,7 @@ export function emptyBook() {
  * 語の鍵が変わったとき(取り込みで品詞が埋まった等)に、鍵で引く項目を新しい鍵へ移した Book を返す。
  * 語そのもの(words)は呼ぶ側が既に新しい形にしてある前提で、ここでは触らない。渡した Book は変えない。
  * to の鍵に消した語の記録が残っていた場合、from に記録があればそれで置き換える(今ある語の記録を優先する)。
- * 正誤(hist)・自己申告(self)・最後の回答日時(last)は 1 組で置き換える。from に記録が無ければ、残っていた記録がそのまま付く
+ * 正誤(hist)・自己申告(self)・最後の回答日時(last)・回答ログ(log)は 1 組で置き換える。from に記録が無ければ、残っていた記録がそのまま付く
  * (同じ鍵の語を足し直したときと同じ)。
  * @param {Book} book
  * @param {readonly Rekey[]} rekeys
@@ -50,6 +50,7 @@ export function moveKeys(book, rekeys) {
   const hist = { ...book.records.hist };
   const self = { ...book.records.self };
   const last = { ...book.records.last };
+  const log = { ...book.records.log };
   let starred = [...book.starred];
   for (const { from, to } of rekeys) {
     if (from === to) continue;
@@ -57,9 +58,9 @@ export function moveKeys(book, rekeys) {
       added[to] = added[from];
       delete added[from];
     }
-    // 正誤・自己申告・最後の回答日時は 1 組で移す(片方だけ置き換えると、末尾から対にしたときの対応が崩れる)
-    if (from in hist || from in self || from in last) {
-      for (const m of [hist, self, last]) {
+    // 正誤・自己申告・最後の回答日時・回答ログは 1 組で移す(片方だけ置き換えると、末尾から対にしたときの対応が崩れる)
+    if (from in hist || from in self || from in last || from in log) {
+      for (const m of /** @type {Record<string, unknown>[]} */ ([hist, self, last, log])) {
         if (from in m) m[to] = m[from];
         else delete m[to];
         delete m[from];
@@ -67,7 +68,7 @@ export function moveKeys(book, rekeys) {
     }
     if (starred.includes(from)) starred = [...new Set(starred.map((k) => (k === from ? to : k)))];
   }
-  return { words: book.words, added, records: { hist, self, last }, starred };
+  return { words: book.words, added, records: { hist, self, last, log }, starred };
 }
 
 /**
