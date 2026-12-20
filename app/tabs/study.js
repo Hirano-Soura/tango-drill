@@ -4,7 +4,7 @@
 // 「思い浮かべた訳が選択肢に無い」から選ぶ。判定と記録は core の stage1Record / stage2Judge(Docs/21_Quiz.md §6)。
 
 import { esc, actionOf } from '../dom.js';
-import { posLine, jaHtml } from '../wordForm.js';
+import { posLine, jaHtml, stripeStyle } from '../wordForm.js';
 import { keyOf, isPhrase, KIND_NAMES } from '../../core/word.js';
 import { sessionsOf } from '../../core/book.js';
 import { reviewMix, recordAnswer, baseDate, answerCount, missOften, stage1Record, stage2Judge, statOf } from '../../core/review.js';
@@ -246,20 +246,20 @@ function renderQuiz(ctx) {
     const back = [cur.ex, cur.exJa, cur.note].filter(Boolean).map(esc).join('<br>');
     // 前へ戻れるのはカード形式だけ(2 段階クイズで戻ると、答えた問題を解き直して記録が二重になる)
     const prev = st.format === 'card' ? '<button data-action="prev">← 前へ</button>' : '';
-    return head + `<div class="q card" data-action="flip">${why}${stem}<div class="pos">${posLine(cur)}</div>
+    return head + `<div class="q card striped"${stripeStyle(cur, '90deg')} data-action="flip">${why}${stem}<div class="pos">${posLine(cur)}</div>
       ${qz.reveal ? `<div class="back">${cur.ja ? jaHtml(cur.ja) : '(意味なし)'}</div><div class="ex">${back}</div>` : '<p class="meta">タップで意味を表示</p>'}
       ${qz.reveal && cur.ex ? `<div class="rowbtns">${sayButton(ctx, 'ex', '例文を聞く')}</div>` : ''}</div><div class="rowbtns">${prev}<button class="primary" data-action="next">次へ →</button>${pause}</div>`;
   }
   const choice = /** @type {import('../../core/distractors.js').ChoiceOk} */ (qz.choice);
   if (qz.stage === 1) {
-    return head + `<div class="q">${stem}<div class="pos">${posLine(cur)} ｜ 意味を思い出せますか</div>
+    return head + `<div class="q striped"${stripeStyle(cur, '90deg')}>${stem}<div class="pos">${posLine(cur)} ｜ 意味を思い出せますか</div>
       <div class="choices two"><button class="choice self yes" data-action="self" data-v="1">わかる</button>
       <button class="choice self no" data-action="self" data-v="0">わからない</button></div>
       <p class="stagenote">「わからない」は不正解として記録します。そのあとも選択肢と解説は表示されますが、そこで選んだものは記録に入りません。正直に押してください。</p>
       <div class="rowbtns">${pause}</div></div>`;
   }
   const answered = qz.picked !== null;
-  let h = head + `<div class="q">${stem}<div class="pos">${posLine(cur)} ｜ 意味を選んでください</div>`;
+  let h = head + `<div class="q striped"${stripeStyle(cur, '90deg')}>${stem}<div class="pos">${posLine(cur)} ｜ 意味を選んでください</div>`;
   if (!qz.self) h += '<p class="stagebanner">「わからない」を選んだので、この問題は<b>不正解として記録済み</b>です。ここから先の回答は記録に入りません。</p>';
   h += '<div class="choices">';
   choice.options.forEach((o, i) => {

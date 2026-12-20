@@ -1,7 +1,7 @@
 // 1 語の入力欄(追加と編集で共用)と、語の見出しの表示。
 
 import { esc, field, splitTags } from './dom.js';
-import { isPhrase, TRANS_VALUES, TRANS_LABEL, KIND_NAMES } from '../core/word.js';
+import { isPhrase, TRANS_VALUES, TRANS_LABEL, KIND_NAMES, posColorParts, posColorKeys } from '../core/word.js';
 
 /** @typedef {import('../core/word.js').Word} Word */
 /** @typedef {import('../core/book.js').WordInput} WordInput */
@@ -66,7 +66,33 @@ export function readWordFields(form) {
  */
 export function posLine(w) {
   const ph = isPhrase(w);
-  return `<span class="kind${ph ? ' ph' : ''}">${ph ? KIND_NAMES.phrase : KIND_NAMES.word}</span> ${esc(w.pos || '品詞なし')}${transBadge(w)}`;
+  return `<span class="kind${ph ? ' ph' : ''}">${ph ? KIND_NAMES.phrase : KIND_NAMES.word}</span> ${posChips(w)}${transBadge(w)}`;
+}
+
+/**
+ * 品詞の印(T-5.11)。品詞ごとに、その品詞の色の地と文字の印にする(「形/副」は 2 つの印を「/」でつなぐ)。品詞が空なら「品詞なし」。
+ * 色の鍵は core の posColorParts が決め、色の値は index.html の CSS 変数だけが持つ。
+ * @param {Pick<Word, 'pos' | 'kind'>} w
+ * @returns {string}
+ */
+export function posChips(w) {
+  return posColorParts(w).map((p) => `<span class="pc k-${p.key}">${p.label ? esc(p.label) : '品詞なし'}</span>`).join('/');
+}
+
+/**
+ * 品詞の色の帯の style 属性(T-5.11。学習のカードの上端は 90deg、単語帳の各語の左端は 180deg)。
+ * 品詞が 2 つ以上なら、帯をその数で等分した色の並びにする。鍵は決まった文字だけなので esc は要らない。
+ * @param {Pick<Word, 'pos' | 'kind'>} w
+ * @param {'90deg' | '180deg'} dir
+ * @returns {string}
+ */
+export function stripeStyle(w, dir) {
+  const keys = posColorKeys(w);
+  const at = (/** @type {number} */ i) => `${Math.round((i * 100) / keys.length)}%`;
+  const v = keys.length === 1
+    ? `var(--pos-${keys[0]})`
+    : `linear-gradient(${dir},${keys.map((k, i) => `var(--pos-${k}) ${at(i)} ${at(i + 1)}`).join(',')})`;
+  return ` style="--stripe:${v}"`;
 }
 
 /**

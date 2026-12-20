@@ -8,11 +8,21 @@
 <style>
   :root{--bg:#f5f6f8;--card:#fff;--ink:#1f2430;--sub:#6b7280;--accent:#2563eb;--ok:#16a34a;--ng:#dc2626;--line:#e5e7eb;--star:#f59e0b;
     --choice:#fafafa;--yesbg:#eff6ff;--yesbd:#93c5fd;--yesfg:#1d4ed8;--nobg:#fef2f2;--nobd:#fca5a5;--nofg:#b91c1c;
-    --okbg:#dcfce7;--ngbg:#fee2e2;--warnbg:#fffbeb;--warnbd:#fcd34d;--warnfg:#b45309;--phfg:#5b21b6;--phbg:#ede9fe;--phbd:#c4b5fd;--th:#eef2ff;--onaccent:#fff}
+    --okbg:#dcfce7;--ngbg:#fee2e2;--warnbg:#fffbeb;--warnbd:#fcd34d;--warnfg:#b45309;--phfg:#5b21b6;--phbg:#ede9fe;--phbd:#c4b5fd;--th:#eef2ff;--onaccent:#fff;
+    /* 品詞の色(T-5.11)。帯 --pos-<鍵>・印の地 -bg・印の文字 -fg。鍵は core/word.js の POS_COLOR_KEYS(none は品詞なし) */
+    --pos-n:#3b82f6;--pos-n-bg:#dbeafe;--pos-n-fg:#1e40af;--pos-v:#ea580c;--pos-v-bg:#ffedd5;--pos-v-fg:#9a3412;
+    --pos-adj:#0d9488;--pos-adj-bg:#ccfbf1;--pos-adj-fg:#115e59;--pos-adv:#65a30d;--pos-adv-bg:#ecfccb;--pos-adv-fg:#3f6212;
+    --pos-prep:#8b5a2b;--pos-prep-bg:#f3e8dc;--pos-prep-fg:#5b3a1a;--pos-conj:#64748b;--pos-conj-bg:#e2e8f0;--pos-conj-fg:#334155;
+    --pos-pron:#ec4899;--pos-pron-bg:#fce7f3;--pos-pron-fg:#9d174d;--pos-intj:#b88a00;--pos-intj-bg:#fef9c3;--pos-intj-fg:#854d0e;
+    --pos-none:var(--line);--pos-none-bg:transparent;--pos-none-fg:var(--sub)}
   @media (prefers-color-scheme: dark){
     :root{--bg:#111318;--card:#1b1e25;--ink:#e5e7eb;--sub:#9ca3af;--accent:#60a5fa;--ok:#4ade80;--ng:#f87171;--line:#2d323c;--star:#fbbf24;
       --choice:#20242c;--yesbg:#172554;--yesbd:#1d4ed8;--yesfg:#bfdbfe;--nobg:#3b1212;--nobd:#b91c1c;--nofg:#fecaca;
-      --okbg:#14532d;--ngbg:#4c1d1d;--warnbg:#2b2110;--warnbd:#92400e;--warnfg:#fcd34d;--phfg:#c4b5fd;--phbg:#2e1065;--phbd:#6d28d9;--th:#1e2433;--onaccent:#0b1220}
+      --okbg:#14532d;--ngbg:#4c1d1d;--warnbg:#2b2110;--warnbd:#92400e;--warnfg:#fcd34d;--phfg:#c4b5fd;--phbg:#2e1065;--phbd:#6d28d9;--th:#1e2433;--onaccent:#0b1220;
+      --pos-n:#60a5fa;--pos-n-bg:#172554;--pos-n-fg:#bfdbfe;--pos-v:#fb923c;--pos-v-bg:#431407;--pos-v-fg:#fed7aa;
+      --pos-adj:#2dd4bf;--pos-adj-bg:#042f2e;--pos-adj-fg:#99f6e4;--pos-adv:#a3e635;--pos-adv-bg:#1a2e05;--pos-adv-fg:#d9f99d;
+      --pos-prep:#c08457;--pos-prep-bg:#3b2414;--pos-prep-fg:#f5d0b0;--pos-conj:#94a3b8;--pos-conj-bg:#1e293b;--pos-conj-fg:#cbd5e1;
+      --pos-pron:#f472b6;--pos-pron-bg:#500724;--pos-pron-fg:#fbcfe8;--pos-intj:#facc15;--pos-intj-bg:#422006;--pos-intj-fg:#fef08a}
   }
   *{box-sizing:border-box}
   body{margin:0;font-family:"Segoe UI","Hiragino Sans","Yu Gothic UI",sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
@@ -85,6 +95,22 @@
   .act.a-error{background:var(--ngbg);border-color:var(--ng);color:var(--ink)}
   .conf,.warns{margin:2px 0;padding-left:1.2em;font-size:13px;overflow-wrap:anywhere}
   .warn{color:var(--warnfg)}
+  .k-n{--c:var(--pos-n);--cb:var(--pos-n-bg);--cf:var(--pos-n-fg)}
+  .k-v{--c:var(--pos-v);--cb:var(--pos-v-bg);--cf:var(--pos-v-fg)}
+  .k-adj{--c:var(--pos-adj);--cb:var(--pos-adj-bg);--cf:var(--pos-adj-fg)}
+  .k-adv{--c:var(--pos-adv);--cb:var(--pos-adv-bg);--cf:var(--pos-adv-fg)}
+  .k-prep{--c:var(--pos-prep);--cb:var(--pos-prep-bg);--cf:var(--pos-prep-fg)}
+  .k-conj{--c:var(--pos-conj);--cb:var(--pos-conj-bg);--cf:var(--pos-conj-fg)}
+  .k-pron{--c:var(--pos-pron);--cb:var(--pos-pron-bg);--cf:var(--pos-pron-fg)}
+  .k-intj{--c:var(--pos-intj);--cb:var(--pos-intj-bg);--cf:var(--pos-intj-fg)}
+  .k-none{--c:var(--pos-none);--cb:var(--pos-none-bg);--cf:var(--pos-none-fg)}
+  .pc{display:inline-block;font-size:12px;font-weight:600;line-height:1.5;border-radius:6px;padding:0 6px;background:var(--cb);color:var(--cf);border:1px solid var(--c)}
+  .pc.k-none{font-weight:400;border-style:dashed}
+  .q.striped{position:relative;overflow:hidden}
+  .q.striped::before{content:'';position:absolute;left:0;right:0;top:0;height:5px;background:var(--stripe)}
+  .words{overflow:hidden}
+  .word.striped{position:relative}
+  .word.striped::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--stripe)}
   .kind{display:inline-block;font-size:11px;border-radius:10px;padding:0 7px;border:1px solid var(--line);color:var(--sub);white-space:nowrap}
   .kind.ph{background:var(--phbg);border-color:var(--phbd);color:var(--phfg)}
   .tr{display:inline-block;font-size:10.5px;border-radius:8px;padding:0 6px;border:1px solid var(--line);color:var(--sub);cursor:help}
