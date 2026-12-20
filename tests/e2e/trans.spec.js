@@ -3,6 +3,7 @@
 import { test, expect } from '@playwright/test';
 import { transPrompt } from '../../core/aiPrompt.js';
 import { emptyBook } from '../../core/book.js';
+import { NOTICES } from '../../core/notices.js';
 import { storedBook, seedBook, tab, fits, openFold } from './helpers.js';
 
 /**
@@ -32,7 +33,8 @@ test('通知タブ: 読んでいない重要なお知らせがあればボタン
   // お知らせは既定で閉じていて、閉じたままでも題と印が見える。
   // 開いたときに読んでいなかったものには「新着」、重要なものには「重要」
   const trans = page.locator('#notice-2026-10-07-trans');
-  await expect(page.locator('details.notice')).toHaveCount(3);
+  // 件数はお知らせの表から数える(お知らせを足すたびに直さない)
+  await expect(page.locator('details.notice')).toHaveCount(NOTICES.length);
   for (const d of await page.locator('details.notice').all()) await expect(d).toHaveJSProperty('open', false);
   const head = trans.locator(':scope > summary');
   await expect(head).toBeVisible();

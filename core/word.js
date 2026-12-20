@@ -46,6 +46,49 @@ export const POS_NAMES = Object.freeze({
 export const POS_CODE_OF_NAME = Object.freeze(Object.fromEntries(Object.entries(POS_NAMES).map(([code, name]) => [name, code])));
 
 /**
+ * 品詞の色の鍵(T-5.11。新LP版から移した)。画面は鍵を CSS 変数 `--pos-<鍵>` と印の class `k-<鍵>` に引くだけで、品詞の文字を見て分岐しない。
+ * 色の値は index.html の CSS 変数だけが持つ(tests/core/posColor.test.js が、全ての鍵に明暗の両方の値があることを見る)。
+ * @type {Readonly<Record<string, string>>}
+ */
+export const POS_COLOR_KEYS = Object.freeze({
+  名: 'n', 動: 'v', 形: 'adj', 副: 'adv', 前: 'prep', 接: 'conj', 代: 'pron', 間: 'intj',
+});
+
+/** 品詞が無い・判らない語の色の鍵(無彩色) */
+export const POS_COLOR_NONE = 'none';
+
+/**
+ * 品詞の 1 つの部分(posParts の 1 要素)の色の鍵。略号(「副」)はそのまま、句(「副詞句」「前置詞句」)は元の品詞の略さない名前で始まるかで引く。
+ * @param {string} part
+ * @returns {string}
+ */
+function posColorKey(part) {
+  if (POS_COLOR_KEYS[part]) return POS_COLOR_KEYS[part];
+  const code = Object.keys(POS_NAMES).find((c) => part.startsWith(POS_NAMES[c]));
+  return code ? POS_COLOR_KEYS[code] : POS_COLOR_NONE;
+}
+
+/**
+ * 品詞の印に並べる部分と、その色の鍵。"形/副" → [{形, adj}, {副, adv}]、"副詞句" → [{副詞句, adv}]。
+ * 品詞が空の語は label が空の 1 つ(画面は「品詞なし」と出す)。
+ * @param {Pick<Word, 'pos' | 'kind'>} w
+ * @returns {{ label: string, key: string }[]}
+ */
+export function posColorParts(w) {
+  if (!normPos(w)) return [{ label: '', key: POS_COLOR_NONE }];
+  return posParts(w).map((label) => ({ label, key: posColorKey(label) }));
+}
+
+/**
+ * 語の色の鍵(重なりを除き、品詞の並びの順)。帯はこの数で等分する。
+ * @param {Pick<Word, 'pos' | 'kind'>} w
+ * @returns {string[]}
+ */
+export function posColorKeys(w) {
+  return [...new Set(posColorParts(w).map((p) => p.key))];
+}
+
+/**
  * 語の種別の呼び名。単語帳の印・件数の表示と、絞り込み(search.js)で「単語」「句表現」と打ったときに引く。
  * @type {Readonly<{ word: string, phrase: string }>}
  */
